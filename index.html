@@ -106,7 +106,9 @@
     .btn-clear { background: #fff; color: var(--pink); }
 
     .loading { text-align: center; margin-top: 22px; color: #555; }
-    #results:not(:empty) { margin-top: 35px; }
+
+    /* ช่องว่างระหว่างปุ่ม Search/Clear กับผลลัพธ์ (รอบพรี) */
+    #results:not(:empty) { margin-top: 32px; }
 
     /* ---------- Results ---------- */
     .phone-label { font-size: 20px; font-weight: 500; margin: 0 0 14px; }
@@ -171,6 +173,40 @@
 
     .note { font-size: 12px; line-height: 1.7; padding: 0 6px; margin: 4px 0 0; }
 
+    .track-link {
+      display: inline-block;
+      margin-top: 10px;
+      background: #fff;
+      color: var(--purple);
+      border-radius: 999px;
+      padding: 6px 16px;
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .track-link:focus-visible { outline: 3px solid var(--purple); outline-offset: 2px; }
+
+    /* เส้นทางของสินค้า (ไทม์ไลน์) */
+    .timeline { background: #fff; border-radius: 18px; padding: 14px 18px; margin: 14px 0 0; font-size: 13px; }
+    .timeline summary { cursor: pointer; font-weight: 600; color: var(--purple); font-size: 15px; }
+    .timeline ol { list-style: none; margin: 14px 0 0; padding: 0 0 0 18px; border-left: 2px solid var(--purple-soft); }
+    .timeline li { position: relative; padding: 0 0 14px 12px; }
+    .timeline li::before {
+      content: ""; position: absolute; left: -26px; top: 4px;
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--purple-soft); border: 2px solid #fff;
+    }
+    .timeline li:first-child::before { background: var(--purple); }
+    .tl-status { font-weight: 500; }
+    .tl-meta { color: var(--muted); font-size: 12px; }
+    .tl-src { color: var(--purple); font-size: 11px; }
+    .tl-note { background: #fff2d7; color: #724500; border-radius: 10px; padding: 6px 10px; margin-top: 8px; font-size: 12px; }
+    .tl-updated { color: var(--muted); font-size: 11px; margin-top: 8px; }
+
+
+
+
+
     /* error */
     .error-box {
       background: #fff;
@@ -178,10 +214,10 @@
       border-radius: 22px;
       padding: 14px 18px;
       margin-top: 24px;
-      font-size: 10px; /* ← ขนาดข้อความ 3 ข้อ แก้ตรงนี้ */
-      line-height: 1.7; /* ระยะห่างระหว่างบรรทัด */
+      font-size: 13px;
+      line-height: 1.7;
     }
-    .error-box h3 { margin: 0 0 4px; color: var(--red); font-size: 14px; font-weight: 600; }  /* ← หัวข้อ "ไม่พบข้อมูล" */
+    .error-box h3 { margin: 0 0 4px; color: var(--red); font-size: 14px; font-weight: 600; }
     .error-box ol { margin: 0; padding-left: 20px; }
 
     /* ---------- LINE connecting overlay ---------- */
@@ -248,7 +284,7 @@
   <script>
     // ====== ตั้งค่า ======
     // Google Apps Script Web App URL (deployed)
-    const API_URL = "https://script.google.com/macros/s/AKfycbw67UWYNBlNgXEDnm6jIjgfUEM5PSAQVG9cOw46XviW-MQfEc17uSEpPEtE8pSUJ7o/exec";
+    const API_URL = "https://script.google.com/macros/s/AKfycbyPhAbPcUd8Laq8tae3wPVYM5AfkaD0Bn_dOC_jVcHZXz7M0rltgA4lgMUw21u17M2e/exec";
     // LIFF ID from LINE Developers (leave empty to disable LIFF)
     const LIFF_ID = "2012289812-H6KUWQRM";
 
@@ -262,7 +298,8 @@
       STATUS: 5,     // สถานะ
       SHIP_DATE: 6,  // วันที่จัดส่ง
       CARRIER: 7,    // ขนส่ง
-      TRACKING: 8    // Tracking No.
+      TRACKING: 8,   // Tracking No.
+      POST: 9        // ไทม์ไลน์จากไปรษณีย์ไทย
     };
 
     const $ = id => document.getElementById(id);
@@ -309,7 +346,40 @@
       const shipDate = dateOnly(row[COL.SHIP_DATE]);
       const carrier = String(row[COL.CARRIER] ?? "").trim();
       const tracking = String(row[COL.TRACKING] ?? "").trim();
-      const hasTracking = carrier || tracking;
+      const post = row[COL.POST];
+      const postOn = post && post.state !== "off";
+      const hasTracking = carrier || tracking || postOn;
+
+      // เลขพัสดุไปรษณีย์ไทย -> ปุ่มลิงก์ไปเว็บไปรษณีย์ไทย
+      const isThaiPost = /^[A-Za-z]{2}\d{9}[A-Za-z]{2}$/.test(tracking);
+      const linkHtml = isThaiPost
+        ? `<a class="track-link" href="https://track.thailandpost.co.th/?trackNumber=${encodeURIComponent(tracking)}" target="_blank" rel="noopener noreferrer">ตรวจสอบ ↗</a>`
+        : "";
+
+      // ไทม์ไลน์ประวัติสถานะ (ใหม่ -> เก่า) พร้อมแหล่งที่มา
+      let timelineHtml = "";
+      if (postOn) {
+        const evs = post.events || [];
+        const items = evs.map(e => `
+          <li>
+            <div class="tl-status">${esc(e.status)}</div>
+            <div class="tl-meta">${esc(e.date)}${e.location ? " · " + esc(e.location) : ""}</div>
+            <div class="tl-src">${esc(e.source)}</div>
+          </li>`).join("");
+
+        let msg = "";
+        if (post.state === "stale") msg = "ข้อมูลไปรษณีย์ไทยอาจไม่เป็นปัจจุบัน";
+        else if (post.state === "failed") msg = "ยังดึงข้อมูลจากไปรษณีย์ไทยไม่ได้ กรุณาลองใหม่ภายหลัง";
+        else if (!evs.length) msg = "ยังไม่พบข้อมูลในระบบไปรษณีย์ไทย รบกวนเช็คอีกครั้งภายหลังนะคะ";
+
+        timelineHtml = `
+          <details class="timeline" open>
+            <summary>เส้นทางของสินค้า</summary>
+            ${evs.length ? `<ol>${items}</ol>` : ""}
+            ${msg ? `<div class="tl-note">${esc(msg)}</div>` : ""}
+            ${post.updatedAt ? `<div class="tl-updated">อัปเดตล่าสุด: ${esc(post.updatedAt)}</div>` : ""}
+          </details>`;
+      }
 
       const trackHtml = hasTracking
         ? `<div class="tile track">
@@ -317,11 +387,14 @@
              <div class="tile-body">
                <strong>${esc(carrier || "ขนส่ง")}</strong>
                <span>Shipping Date: ${esc(shipDate || "-")}</span>
-               <span>Tracking No: ${esc(tracking || "-")}</span>
+               ${tracking ? `<span>Tracking No: ${esc(tracking)}</span>` : ""}
+               ${linkHtml}
              </div>
            </div>
-           <p class="note">หากเลขพัสดุยังไม่ขึ้นในระบบขนส่ง รบกวนรอเช็คอีกครั้ง<br>ในวันถัดไป เวลา 17:00 น. เนื่องจากระบบอาจจะอัปเดตช้าค่ะ</p>`
+           <p class="note">หากเลขพัสดุยังไม่ขึ้นในระบบขนส่ง รบกวนรอเช็คอีกครั้ง<br>ในวันถัดไป เวลา 17:00 น. เนื่องจากระบบอาจจะอัปเดตช้าค่ะ</p>
+           ${timelineHtml}`
         : "";
+
 
       return `
         <article class="order">
@@ -392,6 +465,7 @@
           throw parseErr;
         }
         loading.hidden = true;
+        console.log("API response:", data); // ดูคำตอบจาก Apps Script ได้ที่ F12 > Console
 
         if (data.status === "error") {
           console.error("Apps Script error:", data.message);
